@@ -1,0 +1,24 @@
+# Swift Package Manager & Build Outputs
+.build/
+.swiftpm/
+dist/
+*.dSYM/
+*.dSYM
+
+# Xcode & Editors
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+.vscode/
+.idea/
+
+# Local Code Graph Index (SpannerCG)
+.spannercg/
+
+# macOS & Temporary Files
+.DS_Store
+._*
+*.swp
+*.swo
+*~
