@@ -45,7 +45,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LumaDialTests",
-            dependencies: ["LumaDialDDC", "LumaDialDisplay"]
+            dependencies: ["LumaDialDDC", "LumaDialDisplay", "LumaDialCLI"]
         )
     ]
 )

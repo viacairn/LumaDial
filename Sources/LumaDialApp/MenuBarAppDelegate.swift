@@ -184,7 +184,6 @@ struct LumaDialApp: App {
         MenuBarExtra {
             MenuBarPanelView(
                 displayManager: model.displayManager,
-                presetStore: model.presetStore,
                 preferences: model.preferences,
                 onOpenSettings: {
                     appDelegate.openSettings()
@@ -203,7 +202,7 @@ struct LumaDialApp: App {
                 }
             }
         } label: {
-            Image(systemName: "dial.medium")
+            Image(nsImage: LumaDialStatusIcon.menuBarTemplateImage)
                 .accessibilityLabel(L10n.ui("LumaDial 显示器控制", en: "LumaDial Display Control"))
         }
         .menuBarExtraStyle(.window)

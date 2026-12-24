@@ -310,8 +310,28 @@ extension SettingsWindowView {
 
     @ViewBuilder
     private func presetEditorSection(profile: MonitorProfile) -> some View {
-        let modeOptions = profile.displayModes.values.sorted { $0.value < $1.value }
-        let colorOptions = profile.colorPresets.values.sorted { $0.value < $1.value }
+        let baseModes: [VCPOption] = {
+            if let ext = displayManager.selectedDisplay, !ext.displayModeOptions.isEmpty {
+                return ext.displayModeOptions
+            }
+            return profile.displayModes.values.sorted { $0.value < $1.value }
+        }()
+        let modeOptions: [VCPOption] = baseModes.contains(where: { $0.value == uiState.draftDisplayMode })
+            ? baseModes
+            : baseModes + [profile.displayModes[uiState.draftDisplayMode]
+                ?? VCPOption(value: uiState.draftDisplayMode, title: String(format: "0x%02X", uiState.draftDisplayMode))]
+
+        let baseColors: [VCPOption] = {
+            if let ext = displayManager.selectedDisplay, !ext.colorPresetOptions.isEmpty {
+                return ext.colorPresetOptions
+            }
+            return profile.colorPresets.values.sorted { $0.value < $1.value }
+        }()
+        let colorOptions: [VCPOption] = baseColors.contains(where: { $0.value == uiState.draftColorPreset })
+            ? baseColors
+            : baseColors + [profile.colorPresets[uiState.draftColorPreset]
+                ?? VCPOption(value: uiState.draftColorPreset, title: String(format: "0x%02X", uiState.draftColorPreset))]
+
         let editingPreset = presetStore.presets.first { $0.id == uiState.editingPresetID }
 
         Section(
@@ -516,6 +536,9 @@ extension SettingsWindowView {
         .onAppear {
             mediaKeyInterceptor.beginWatchingTrust()
         }
+        .onDisappear {
+            mediaKeyInterceptor.endWatchingTrust()
+        }
 
         Section(L10n.ui("音量键 (F10–F12)", en: "Volume Keys (F10–F12)")) {
             iconSwitchRow(
@@ -581,8 +604,12 @@ extension SettingsWindowView {
     }()
 
     private static let appVersionLabel: String = {
-        if let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !ver.isEmpty {
-            return "v\(ver) · Apple Silicon"
+        let info = Bundle.main.infoDictionary
+        if let ver = info?["CFBundleShortVersionString"] as? String, !ver.isEmpty {
+            if let build = info?["CFBundleVersion"] as? String, !build.isEmpty {
+                return "\(ver) build \(build) · Apple Silicon"
+            }
+            return "\(ver) · Apple Silicon"
         }
         return "dev · Apple Silicon"
     }()
@@ -674,8 +701,8 @@ extension SettingsWindowView {
                     title: "AOC / Philips (TPV)",
                     trailing: L10n.ui("已实测验证", en: "Verified"),
                     caption: L10n.ui(
-                        "针对 AOC U27U2DP Ultra 硬件实测适配 Type-C (0x15)、7 种情景模式、色温及私有码；通用 AOC/Philips 兼容 0x15/0x1B 输入源。",
-                        en: "Hardware-verified on AOC U27U2DP Ultra (USB-C 0x15, 7 picture modes, color presets); generic AOC/Philips profiles support 0x15/0x1B."
+                        "针对 AOC U27U2DP Ultra 硬件实测深度适配 Type-C (0x15)、7 种情景模式、色温、OSD 按键锁与菜单语言、缩放及暗部 RGB 黑场；通用 AOC/Philips 兼容 0x15/0x1B 输入源。",
+                        en: "Hardware-verified on AOC U27U2DP Ultra (USB-C 0x15, 7 picture modes, color presets, OSD lock & language, scaling, and RGB black levels); generic AOC/Philips profiles support 0x15/0x1B."
                     )
                 )
                 iconInfoRow(

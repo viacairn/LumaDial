@@ -26,8 +26,12 @@ public enum VCPCode {
     public static let blueGain: UInt8 = 0x1A
     public static let inputSource: UInt8 = 0x60
     public static let audioVolume: UInt8 = 0x62
+    public static let redBlackLevel: UInt8 = 0x6C
+    public static let greenBlackLevel: UInt8 = 0x6E
+    public static let blueBlackLevel: UInt8 = 0x70
     public static let displayScaling: UInt8 = 0x86
     public static let audioMute: UInt8 = 0x8D
+    public static let verticalFrequency: UInt8 = 0xAE
     public static let displayUsageTime: UInt8 = 0xC0
     public static let firmwareLevel: UInt8 = 0xC9
     public static let osdControl: UInt8 = 0xCA
@@ -146,9 +150,13 @@ public struct MonitorProfile: Sendable {
     public let inputSources: [UInt8: VCPOption]
     public let colorPresets: [UInt8: VCPOption]
     public let displayModes: [UInt8: VCPOption]
+    public let scalingModes: [UInt8: VCPOption]
+    public let osdLanguages: [UInt8: VCPOption]
     public let preferredTiming: DDCTimingProfile
     /// When true, falls back to LG's `0xF4` (`dataAddress: 0x50`) when switching inputs in the `0x90...0xD3` range.
     public let supportsLGAlternateInput: Bool
+    /// When true, probes and exposes verified hardware RGB Black Level (`0x6C`/`0x6E`/`0x70`) controls.
+    public let supportsRGBBlackLevel: Bool
     /// Short compatibility note shown in Hardware Status if helpful.
     public let compatibilityNote: String?
     public let compatibilityNoteEN: String?
@@ -165,8 +173,11 @@ public struct MonitorProfile: Sendable {
         inputSources: [UInt8: VCPOption],
         colorPresets: [UInt8: VCPOption],
         displayModes: [UInt8: VCPOption],
+        scalingModes: [UInt8: VCPOption] = MonitorProfile.standardScalingModes,
+        osdLanguages: [UInt8: VCPOption] = MonitorProfile.standardOSDLanguages,
         preferredTiming: DDCTimingProfile = .standard,
         supportsLGAlternateInput: Bool = false,
+        supportsRGBBlackLevel: Bool = false,
         compatibilityNote: String? = nil,
         compatibilityNoteEN: String? = nil
     ) {
@@ -176,13 +187,48 @@ public struct MonitorProfile: Sendable {
         self.inputSources = inputSources
         self.colorPresets = colorPresets
         self.displayModes = displayModes
+        self.scalingModes = scalingModes
+        self.osdLanguages = osdLanguages
         self.preferredTiming = preferredTiming
         self.supportsLGAlternateInput = supportsLGAlternateInput
+        self.supportsRGBBlackLevel = supportsRGBBlackLevel
         self.compatibilityNote = compatibilityNote
         self.compatibilityNoteEN = compatibilityNoteEN
     }
 
     // MARK: - Shared Standard Tables
+
+    /// Standard VESA MCCS 2.2a VCP `0x86` Display Scaling definitions.
+    public static let standardScalingModes: [UInt8: VCPOption] = [
+        0x01: .init(value: 0x01, title: "原比例 1:1", enTitle: "1:1 (No Scaling)"),
+        0x02: .init(value: 0x02, title: "等比最大铺满", enTitle: "Max Aspect"),
+        0x03: .init(value: 0x03, title: "纵向等比铺满", enTitle: "Max Vertical Aspect"),
+        0x04: .init(value: 0x04, title: "横向等比铺满", enTitle: "Max Horizontal Aspect"),
+        0x05: .init(value: 0x05, title: "纵向拉伸", enTitle: "Max Vertical Stretch"),
+        0x06: .init(value: 0x06, title: "横向拉伸", enTitle: "Max Horizontal Stretch"),
+        0x08: .init(value: 0x08, title: "全屏拉伸", enTitle: "Full Stretch")
+    ]
+
+    /// Standard VESA MCCS 2.2a VCP `0xCC` OSD Language definitions.
+    public static let standardOSDLanguages: [UInt8: VCPOption] = [
+        0x01: .init(value: 0x01, title: "繁體中文", enTitle: "Traditional Chinese"),
+        0x02: .init(value: 0x02, title: "English", enTitle: "English"),
+        0x03: .init(value: 0x03, title: "Français", enTitle: "Français"),
+        0x04: .init(value: 0x04, title: "Deutsch", enTitle: "Deutsch"),
+        0x05: .init(value: 0x05, title: "Italiano", enTitle: "Italiano"),
+        0x06: .init(value: 0x06, title: "日本語", enTitle: "日本語"),
+        0x07: .init(value: 0x07, title: "한국어", enTitle: "한국어"),
+        0x08: .init(value: 0x08, title: "Português", enTitle: "Português"),
+        0x09: .init(value: 0x09, title: "Русский", enTitle: "Русский"),
+        0x0A: .init(value: 0x0A, title: "Español", enTitle: "Español"),
+        0x0B: .init(value: 0x0B, title: "Svenska", enTitle: "Svenska"),
+        0x0C: .init(value: 0x0C, title: "Türkçe", enTitle: "Türkçe"),
+        0x0D: .init(value: 0x0D, title: "简体中文", enTitle: "Simplified Chinese"),
+        0x12: .init(value: 0x12, title: "Čeština", enTitle: "Čeština"),
+        0x14: .init(value: 0x14, title: "Nederlands", enTitle: "Nederlands"),
+        0x16: .init(value: 0x16, title: "Suomi", enTitle: "Suomi"),
+        0x1E: .init(value: 0x1E, title: "Polski", enTitle: "Polski")
+    ]
 
     public static let standardColorPresets: [UInt8: VCPOption] = [
         0x01: .init(value: 0x01, title: "sRGB", enTitle: "sRGB"),
@@ -255,8 +301,9 @@ public struct MonitorProfile: Sendable {
             0x0F: .init(value: 0x0F, title: "运动", enTitle: "Sports", symbolName: "figure.run"),
             0x10: .init(value: 0x10, title: "阅读", enTitle: "Reading", symbolName: "book")
         ],
-        compatibilityNote: "已针对 AOC U27U2DP 硬件实测适配",
-        compatibilityNoteEN: "Hardware-verified profile for AOC U27U2DP Ultra"
+        supportsRGBBlackLevel: true,
+        compatibilityNote: "已针对 AOC U27U2DP 硬件实测深度适配（含 OSD、缩放与暗部 RGB 黑场）",
+        compatibilityNoteEN: "Deep hardware-verified profile for AOC U27U2DP Ultra (OSD, scaling & RGB black levels)"
     )
 
     /// AOC / Philips (TPV Technology shared scaler family).
@@ -464,6 +511,8 @@ public struct MonitorProfile: Sendable {
         case VCPCode.inputSource: return inputSources[value] != nil
         case VCPCode.colorPreset: return colorPresets[value] != nil
         case VCPCode.displayMode: return displayModes[value] != nil
+        case VCPCode.displayScaling: return scalingModes[value] != nil
+        case VCPCode.osdLanguage: return osdLanguages[value] != nil
         default: return true
         }
     }
@@ -474,6 +523,8 @@ public struct MonitorProfile: Sendable {
         case VCPCode.inputSource: table = inputSources
         case VCPCode.colorPreset: table = colorPresets
         case VCPCode.displayMode: table = displayModes
+        case VCPCode.displayScaling: table = scalingModes
+        case VCPCode.osdLanguage: table = osdLanguages
         default: table = [:]
         }
 
@@ -529,6 +580,9 @@ public struct MonitorProfile: Sendable {
         case 0x52: return L10n.tr("活动控制项", en: "Active Control")
         case 0x60: return L10n.tr("输入源 (Input Source)", en: "Input Source")
         case 0x62: return L10n.tr("音量 (Audio Volume)", en: "Audio Volume")
+        case 0x6C: return L10n.tr("红色黑场电平 (Red Black Level)", en: "Red Black Level")
+        case 0x6E: return L10n.tr("绿色黑场电平 (Green Black Level)", en: "Green Black Level")
+        case 0x70: return L10n.tr("蓝色黑场电平 (Blue Black Level)", en: "Blue Black Level")
         case 0x86: return L10n.tr("画面比例 (Scaling)", en: "Display Scaling")
         case 0x8D: return L10n.tr("静音 (Audio Mute)", en: "Audio Mute")
         case 0xAC: return L10n.tr("行频 (Horizontal Freq)", en: "Horizontal Frequency")

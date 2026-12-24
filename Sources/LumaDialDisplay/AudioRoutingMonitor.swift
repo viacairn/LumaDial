@@ -79,32 +79,45 @@ public enum AudioRoutingMonitor {
         displays: [ExternalDisplayController],
         audioOutput: DefaultAudioOutputInfo? = currentDefaultOutput()
     ) -> ExternalDisplayController? {
-        guard let output = audioOutput else { return nil }
-        let ddcDisplays = displays.filter { !$0.isSoftwareDimmingOnly }
-        guard !ddcDisplays.isEmpty else { return nil }
+        guard let output = audioOutput, output.isExternalDisplayTransport,
+              !output.supportsNativeVolume, !displays.isEmpty else { return nil }
 
-        // Never hijack volume keys when macOS already natively controls volume (MacBook speakers, AirPods, USB DACs).
-        if output.supportsNativeVolume && !output.isExternalDisplayTransport {
+        let normalizedAudio = output.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        // 1. Exact case-insensitive name match across ALL connected displays first
+        //    (prevents "U2723QE" from matching an earlier-enumerated "U2723Q").
+        let names = displays.map { display in
+            [display.displayName, display.edidName, display.capabilities?.modelName ?? ""]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        }
+        let exactMatches = displays.indices.filter { names[$0].contains(normalizedAudio) }
+        if exactMatches.count == 1 {
+            let display = displays[exactMatches[0]]
+            return display.supportsHardwareAudio ? display : nil
+        }
+        if exactMatches.count > 1 {
             return nil
         }
 
-        let normalizedAudio = output.name.lowercased()
-
-        // 1. Direct name match between CoreAudio device name and display name / EDID model.
-        if let exact = ddcDisplays.first(where: { display in
-            let candidates = [display.displayName, display.edidName, display.capabilities?.modelName ?? ""]
-                .map { $0.lowercased() }
-                .filter { !$0.isEmpty }
-            return candidates.contains { cand in
-                normalizedAudio.contains(cand) || cand.contains(normalizedAudio)
+        // 2. Fuzzy substring match only when unambiguous (exactly one display matches).
+        let fuzzyMatches = displays.indices.filter { index in
+            names[index].contains { cand in
+                !normalizedAudio.isEmpty && (normalizedAudio.contains(cand) || cand.contains(normalizedAudio))
             }
-        }) {
-            return exact
+        }
+        if fuzzyMatches.count == 1 {
+            let display = displays[fuzzyMatches[0]]
+            return display.supportsHardwareAudio ? display : nil
+        }
+        if fuzzyMatches.count > 1 {
+            return nil
         }
 
-        // 2. If transport is DisplayPort / HDMI without native macOS volume and only one DDC display is connected.
-        if output.isExternalDisplayTransport && !output.supportsNativeVolume && ddcDisplays.count == 1 {
-            return ddcDisplays.first
+        // 3. Single-display fallback ONLY when genuinely one external display is connected.
+        if displays.count == 1 {
+            let only = displays[0]
+            return only.supportsHardwareAudio ? only : nil
         }
 
         return nil

@@ -257,7 +257,8 @@ public final class IOAVServiceHandle: @unchecked Sendable {
     ) -> Int {
         var score = 0
 
-        if let pipeline, let sPipe = servicePipeline, pipeline == sPipe {
+        if let pipeline, !pipeline.isEmpty, let sPipe = servicePipeline,
+           pipeline.caseInsensitiveCompare(sPipe) == .orderedSame {
             score += 8
         }
         if let edidUUID, !edidUUID.isEmpty,
@@ -268,10 +269,10 @@ public final class IOAVServiceHandle: @unchecked Sendable {
         if serialNumber != 0, let sSerial = serviceAttributes.serialNumber, sSerial == serialNumber {
             score += 6
         }
-        if let sProd = serviceAttributes.productID, sProd == productID {
+        if productID != 0, let sProd = serviceAttributes.productID, sProd == productID {
             score += 4
         }
-        if let vendorCode, let sVendor = serviceAttributes.manufacturerID,
+        if let vendorCode, !vendorCode.isEmpty, let sVendor = serviceAttributes.manufacturerID,
            vendorCode.caseInsensitiveCompare(sVendor) == .orderedSame {
             score += 3
         }

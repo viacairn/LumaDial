@@ -6,11 +6,12 @@ English | [简体中文](README.zh-CN.md)
 
 ## Features
 
-- **Menu Bar Panel**: Native `MenuBarExtra(.window)` for brightness, volume/mute, scene presets, input source, picture mode, color preset, HDR toggle, display sleep/wake, and built-in Retina brightness.
-- **Settings Window**: Native `NavigationSplitView` for per-display RGB gains, custom presets, Light/Dark & scheduled automation, and compatibility info.
+- **Menu Bar Panel**: Native `MenuBarExtra(.window)` with a monochrome template dial logo for brightness (hardware DDC in SDR, native macOS `DisplayServices` in HDR), display volume/mute, input source, HDR toggle, picture mode, color preset, display sleep/wake, and built-in Retina brightness.
+- **External Display Controls**: Native `NavigationSplitView` settings for brightness, HDR-aware picture & color controls (RGB gains & black levels), input source, display scaling, OSD lock & language, live refresh rate/firmware telemetry, and scene automation.
+- **Built-in Liquid Retina Controls**: Brightness, True Tone, Night Shift (with warmth slider), persistent HiDPI scaled resolution switching, and live specs (resolution, refresh rate/ProMotion, Display P3, EDR headroom).
 - **Zero-Conflict Media Keys (Optional)**: F1/F2 brightness routes by cursor/active display (`Option+Shift` fine steps; system combos like `Option+F1/F2` and `Command+F1` pass through); F10–F12 volume routes via DDC only when audio outputs to the external display, with a native Liquid Glass HUD.
 - **Dual-Display Sync (Optional)**: Syncs external display brightness relatively with MacBook built-in brightness changes.
-- **Multi-Brand DDC/CI**: Hardware-verified on AOC U27U2DP Ultra, plus dynamic MCCS 2.2 support for Dell, LG (`0xF4` alt input), BenQ, Samsung, ASUS, Philips, EIZO, and more, with automatic Software Dimming fallback.
+- **Multi-Brand DDC/CI**: Deep hardware-verified support on AOC U27U2DP Ultra, plus dynamic MCCS 2.2 support for Dell, LG (`0xF4` alt input), BenQ, Samsung, ASUS, Philips, EIZO, and more, with automatic Software Dimming fallback.
 - **Auto Multi-Language**: Uses Simplified Chinese on Chinese locales and English on all others, with live switching in Settings.
 
 ## Requirements

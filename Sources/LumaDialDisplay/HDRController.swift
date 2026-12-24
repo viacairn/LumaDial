@@ -102,11 +102,15 @@ public enum HDRController {
 
     @MainActor
     private static func safeBoolValue(on object: NSObject, key: String) -> Bool {
-        guard object.responds(to: Selector((key))) else { return false }
-        let val = object.value(forKey: key)
-        if let b = val as? Bool { return b }
-        if let n = val as? NSNumber { return n.boolValue }
-        return false
+        let selector = Selector((key))
+        guard object.responds(to: selector),
+              let method = class_getInstanceMethod(type(of: object), selector),
+              method_getNumberOfArguments(method) == 2 else {
+            return false
+        }
+        typealias GetBoolIMP = @convention(c) (AnyObject, Selector) -> ObjCBool
+        let imp = unsafeBitCast(method_getImplementation(method), to: GetBoolIMP.self)
+        return imp(object, selector).boolValue
     }
 
     @MainActor

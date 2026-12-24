@@ -107,6 +107,9 @@ struct SettingsWindowView: View {
                     }
                 }
             }
+            .onChange(of: uiState.selectedDestination) { _, destination in
+                if case .externalDisplay(let id) = destination { displayManager.selectedDisplayID = id }
+            }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 176, ideal: 186, max: 214)
         } detail: {
@@ -145,6 +148,7 @@ struct SettingsWindowView: View {
         case .externalDisplay(let id):
             if let ext = displayManager.displays.first(where: { $0.id == id }) {
                 externalDisplaySections(ext)
+                    .disabled(ext.isResetting || !ext.hasCompletedInitialProbe)
             } else {
                 builtinDisplaySections
             }

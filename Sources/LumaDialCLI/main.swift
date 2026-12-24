@@ -4,21 +4,63 @@ import LumaDialDisplay
 
 @main
 struct LumaDialCLI {
-    static func main() {
-        var args = Array(CommandLine.arguments.dropFirst())
-        var displayIndex = 0
+    enum Command: Equatable {
+        case help, list, caps, scanVendor
+        case get(UInt8)
+        case set(UInt8, UInt16)
 
-        if args.count >= 2 && (args[0] == "--display" || args[0] == "-d") {
-            guard let parsed = Int(args[1]), parsed >= 0 else {
-                fputs(L10n.tr("无效的显示器编号: \(args[1])\n", en: "Invalid display index: \(args[1])\n"), stderr)
-                exit(2)
+        init?(_ args: [String]) {
+            switch (args.first, args.count) {
+            case (nil, 0), ("list", 1): self = .list
+            case ("--help", 1), ("-h", 1), ("help", 1): self = .help
+            case ("caps", 1): self = .caps
+            case ("scan-vendor", 1): self = .scanVendor
+            case ("get", 2):
+                guard let code = parseHexByte(args[1]) else { return nil }
+                self = .get(code)
+            case ("set", 3):
+                guard let code = parseHexByte(args[1]), let value = parseUInt16(args[2]) else { return nil }
+                self = .set(code, value)
+            default: return nil
+            }
+        }
+    }
+
+    struct Invocation: Equatable {
+        let displayIndex: Int
+        let command: Command
+    }
+
+    static func parseInvocation(_ rawArgs: [String]) -> Invocation? {
+        var args = rawArgs
+        var displayIndex = 0
+        var specifiedDisplay = false
+
+        if args.first == "--display" || args.first == "-d" {
+            guard args.count >= 2, let parsed = Int(args[1]), parsed >= 0 else {
+                return nil
             }
             displayIndex = parsed
+            specifiedDisplay = true
             args.removeFirst(2)
         }
 
-        let cmd = args.first ?? "list"
-        if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        guard let cmd = Command(args) else { return nil }
+        if specifiedDisplay && (cmd == .list || cmd == .help) {
+            return nil
+        }
+        return Invocation(displayIndex: displayIndex, command: cmd)
+    }
+
+    static func main() {
+        let rawArgs = Array(CommandLine.arguments.dropFirst())
+        guard let invocation = parseInvocation(rawArgs) else {
+            printUsage()
+            exit(2)
+        }
+        let displayIndex = invocation.displayIndex
+        let cmd = invocation.command
+        if cmd == .help {
             printUsage()
             return
         }
@@ -35,7 +77,7 @@ struct LumaDialCLI {
             exit(1)
         }
 
-        if cmd == "list" {
+        if cmd == .list {
             for (idx, svc) in services.enumerated() {
                 print("[\(idx)] pipeline=\(svc.pipelineName ?? "unknown") product=\(svc.productName ?? "-") path=\(svc.registryPath)")
                 let ch = DDCChannel(handle: svc)
@@ -64,7 +106,7 @@ struct LumaDialCLI {
         let channel = DDCChannel(handle: services[displayIndex])
 
         switch cmd {
-        case "caps":
+        case .caps:
             do {
                 let caps = try channel.readCapabilities()
                 print("Raw: \(caps.rawString)")
@@ -85,17 +127,7 @@ struct LumaDialCLI {
                 exit(1)
             }
 
-        case "get":
-            guard args.count >= 2, let code = parseHexByte(args[1]) else {
-                fputs(
-                    L10n.tr(
-                        "用法: lumadial-cli [--display N] get <hex-vcp-code>  例如: lumadial-cli get 10\n",
-                        en: "Usage: lumadial-cli [--display N] get <hex-vcp-code>  e.g. lumadial-cli get 10\n"
-                    ),
-                    stderr
-                )
-                exit(2)
-            }
+        case .get(let code):
             do {
                 let v = try channel.readVCP(code)
                 print(String(format: "0x%02X (%@): current=%d (0x%04X), max=%d (0x%04X)", code, MonitorProfile.standardName(for: code), v.current, v.current, v.max, v.max))
@@ -110,19 +142,7 @@ struct LumaDialCLI {
                 exit(1)
             }
 
-        case "set":
-            guard args.count >= 3,
-                  let code = parseHexByte(args[1]),
-                  let val = parseUInt16(args[2]) else {
-                fputs(
-                    L10n.tr(
-                        "用法: lumadial-cli [--display N] set <hex-vcp-code> <value>  例如: lumadial-cli set 10 75\n",
-                        en: "Usage: lumadial-cli [--display N] set <hex-vcp-code> <value>  e.g. lumadial-cli set 10 75\n"
-                    ),
-                    stderr
-                )
-                exit(2)
-            }
+        case .set(let code, let val):
             do {
                 try channel.writeVCP(code, value: val)
                 print(L10n.tr(
@@ -140,7 +160,7 @@ struct LumaDialCLI {
                 exit(1)
             }
 
-        case "scan-vendor":
+        case .scanVendor:
             print(L10n.tr(
                 "正在只读扫描显示器 [\(displayIndex)] 的 0xE0–0xFF 厂商私有 VCP 码…",
                 en: "Scanning display [\(displayIndex)] read-only vendor VCP codes 0xE0–0xFF..."
@@ -151,8 +171,8 @@ struct LumaDialCLI {
                 }
             }
 
-        default:
-            printUsage()
+        case .help, .list:
+            preconditionFailure("Command handled before channel selection")
         }
     }
 
@@ -177,14 +197,17 @@ struct LumaDialCLI {
     }
 
     private static func parseHexByte(_ str: String) -> UInt8? {
-        let cleaned = str.replacingOccurrences(of: "0x", with: "", options: .caseInsensitive)
+        let cleaned = str.lowercased().hasPrefix("0x") ? str.dropFirst(2) : str[...]
+        guard cleaned.allSatisfy(\.isHexDigit) else { return nil }
         return UInt8(cleaned, radix: 16)
     }
 
     private static func parseUInt16(_ str: String) -> UInt16? {
         if str.lowercased().hasPrefix("0x") {
+            guard str.dropFirst(2).allSatisfy(\.isHexDigit) else { return nil }
             return UInt16(str.dropFirst(2), radix: 16)
         }
+        guard str.allSatisfy(\.isNumber) else { return nil }
         return UInt16(str, radix: 10)
     }
 }

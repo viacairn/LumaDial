@@ -8,7 +8,6 @@ import LumaDialDisplay
 ///   and flush right-edge alignment across percentages, sliders, pickers, switches, and keyboard shortcuts.
 struct MenuBarPanelView: View {
     @Bindable var displayManager: DisplayManager
-    @Bindable var presetStore: ScenePresetStore
     @Bindable var preferences: AppPreferences
 
     let onOpenSettings: () -> Void
@@ -21,6 +20,7 @@ struct MenuBarPanelView: View {
         VStack(alignment: .leading, spacing: 11) {
             if let display = displayManager.selectedDisplay {
                 externalDisplaySection(display)
+                    .disabled(display.isResetting)
 
                 if preferences.showBuiltInInMenuBar, displayManager.builtInDisplay.isAvailable {
                     Divider()
@@ -38,7 +38,9 @@ struct MenuBarPanelView: View {
                         .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(.secondary)
                         .frame(width: leadingIconWidth, height: 20, alignment: .center)
-                    Text(L10n.ui("无外接显示器", en: "No External Display"))
+                    Text(displayManager.discoveryFailed
+                         ? L10n.ui("无法检测显示器", en: "Display detection failed")
+                         : L10n.ui("无外接显示器", en: "No External Display"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -68,7 +70,12 @@ struct MenuBarPanelView: View {
             if displayManager.displays.count > 1 {
                 Picker("", selection: Binding(
                     get: { display.id },
-                    set: { displayManager.selectedDisplayID = $0 }
+                    set: { id in
+                        displayManager.selectedDisplayID = id
+                        if let selected = displayManager.selectedDisplay {
+                            Task { await selected.refreshIfStale() }
+                        }
+                    }
                 )) {
                     ForEach(displayManager.displays) { item in
                         Text(item.displayName).tag(item.id)
@@ -86,10 +93,14 @@ struct MenuBarPanelView: View {
 
             Spacer(minLength: 8)
 
-            if display.isSoftwareDimmingOnly {
-                Text(L10n.ui("软件调光", en: "Software"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+            if !display.hasCompletedInitialProbe {
+                ProgressView().controlSize(.small)
+            } else if display.isSoftwareDimmingOnly {
+                if display.usesSoftwareDimmingOverlay {
+                    Text(L10n.ui("软件调光", en: "Software"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 Toggle("", isOn: Binding(
                     get: { display.powerMode == 0x01 },
@@ -108,8 +119,13 @@ struct MenuBarPanelView: View {
             }
         }
 
+        if let message = display.lastWriteError {
+            Text(message).font(.caption).foregroundStyle(.red)
+        }
+
+        // Brightness & Volume stay at the top — independent of HDR picture lock
         VStack(spacing: 10) {
-            let bReadout = display.isHardwarePictureLocked
+            let bReadout = display.usesSoftwareDimmingOverlay
                 ? L10n.ui("软件 · \(display.brightnessPercent)%", en: "Soft · \(display.brightnessPercent)%")
                 : "\(display.brightnessPercent)%"
 
@@ -123,138 +139,129 @@ struct MenuBarPanelView: View {
                 display.setBrightness(newValue)
             }
 
-            if preferences.showVolumeInMenuBar && !display.isSoftwareDimmingOnly {
+            if preferences.showVolumeInMenuBar && display.supportsHardwareAudioVolume {
+                let effectivelyMuted = display.supportsHardwareAudioMute && display.isMuted
                 NativeMenuSliderRow(
                     title: L10n.ui("显示器音量", en: "Display Volume"),
-                    readout: display.isMuted ? L10n.ui("已静音", en: "Muted") : "\(display.audioVolumePercent)%",
-                    readoutIsWarning: display.isMuted,
-                    symbolName: display.isMuted ? "speaker.slash" : "speaker.wave.2",
-                    onSymbolTap: { display.toggleMute() },
+                    readout: effectivelyMuted ? L10n.ui("已静音", en: "Muted") : "\(display.audioVolumePercent)%",
+                    readoutIsWarning: effectivelyMuted,
+                    symbolName: effectivelyMuted ? "speaker.slash" : "speaker.wave.2",
+                    onSymbolTap: display.supportsHardwareAudioMute ? { display.toggleMute() } : nil,
                     value: display.audioVolume,
                     range: 0...display.maxAudioVolume,
-                    isDisabled: display.isMuted
+                    isDisabled: effectivelyMuted
                 ) { newValue in
                     display.setAudioVolume(newValue)
                 }
             }
         }
 
-        if !display.isSoftwareDimmingOnly {
+        if display.isReady && !display.inputSourceOptions.isEmpty {
             Divider()
 
-            VStack(spacing: 8) {
-                nativeScenePickerRow(display)
-
-                if !display.inputSourceOptions.isEmpty {
-                    nativeMenuPickerRow(
-                        title: L10n.ui("输入源", en: "Input Source"),
-                        symbolName: "cable.connector.horizontal",
-                        selection: Binding(
-                            get: { display.inputSource },
-                            set: { newSource in
-                                guard newSource != display.inputSource else { return }
-                                let title = display.profile.inputSources[newSource]?.localizedTitle
-                                    ?? String(format: "0x%02X", newSource)
-                                if ConfirmationAlerts.confirm(
-                                    title: L10n.ui(
-                                        "切换 \(display.displayName) 输入源至 \(title)？",
-                                        en: "Switch \(display.displayName) input source to \(title)?"
-                                    ),
-                                    message: L10n.ui(
-                                        "切换后当前 Mac 可能会失去该显示器画面与 DDC 控制通道。",
-                                        en: "Your Mac may lose video signal and DDC control on this display after switching."
-                                    ),
-                                    confirmTitle: L10n.ui("切换输入源", en: "Switch Input")
-                                ) {
-                                    display.setInputSource(newSource)
-                                }
-                            }
-                        ),
-                        options: display.inputSourceOptions,
-                        isDisabled: false
-                    )
-                }
-
-                if !display.displayModeOptions.isEmpty {
-                    nativeMenuPickerRow(
-                        title: L10n.ui("情景模式", en: "Picture Mode"),
-                        symbolName: "slider.horizontal.below.rectangle",
-                        selection: Binding(
-                            get: { display.displayMode },
-                            set: { display.setDisplayMode($0) }
-                        ),
-                        options: display.displayModeOptions,
-                        isDisabled: display.isHardwarePictureLocked
-                    )
-                }
-
-                if !display.colorPresetOptions.isEmpty {
-                    nativeMenuPickerRow(
-                        title: L10n.ui("色温预设", en: "Color Preset"),
-                        symbolName: "thermometer.medium",
-                        selection: Binding(
-                            get: { display.colorPreset },
-                            set: { display.setColorPreset($0) }
-                        ),
-                        options: display.colorPresetOptions,
-                        isDisabled: display.isHardwarePictureLocked
-                    )
-                }
-            }
+            nativeMenuPickerRow(
+                title: L10n.ui("输入源", en: "Input Source"),
+                symbolName: "cable.connector.horizontal",
+                selection: Binding(
+                    get: { display.inputSource },
+                    set: { newSource in
+                        guard newSource != display.inputSource else { return }
+                        let title = display.profile.inputSources[newSource]?.localizedTitle
+                            ?? String(format: "0x%02X", newSource)
+                        if ConfirmationAlerts.confirm(
+                            title: L10n.ui(
+                                "切换 \(display.displayName) 输入源至 \(title)？",
+                                en: "Switch \(display.displayName) input source to \(title)?"
+                            ),
+                            message: L10n.ui(
+                                "切换后当前 Mac 可能会失去该显示器画面与 DDC 控制通道。",
+                                en: "Your Mac may lose video signal and DDC control on this display after switching."
+                            ),
+                            confirmTitle: L10n.ui("切换输入源", en: "Switch Input")
+                        ) {
+                            display.setInputSource(newSource)
+                        }
+                    }
+                ),
+                options: display.inputSourceOptions,
+                isDisabled: false
+            )
         }
 
-        if display.supportsHDR {
+        let hasPicturePickers = display.isReady
+            && (!display.displayModeOptions.isEmpty || !display.colorPresetOptions.isEmpty)
+
+        if display.hasCompletedInitialProbe && (display.supportsHDR || hasPicturePickers) {
             Divider()
-            HStack(spacing: 8) {
-                Image(systemName: "sparkles.tv")
-                    .font(.system(size: 13.5, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .frame(width: leadingIconWidth, height: 20, alignment: .center)
-                Text(L10n.ui("高动态范围 (HDR)", en: "High Dynamic Range (HDR)"))
-                    .font(.system(size: 13))
-                Spacer()
-                if display.isTogglingHDR {
-                    ProgressView().controlSize(.small)
-                }
-                Toggle("", isOn: Binding(
-                    get: { display.isHDREnabled },
-                    set: { display.setHDREnabled($0) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.regular)
-                .disabled(display.isTogglingHDR)
-            }
-        }
-    }
 
-    private func nativeScenePickerRow(_ display: ExternalDisplayController) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "dial.medium")
-                .font(.system(size: 13.5, weight: .regular))
-                .foregroundStyle(.secondary)
-                .frame(width: leadingIconWidth, height: 20, alignment: .center)
-            Text(L10n.ui("快捷场景", en: "Scene Preset"))
-                .font(.system(size: 13))
-                .foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            Picker("", selection: Binding<UUID?>(
-                get: { display.activeSceneID },
-                set: { newID in
-                    if let newID, let preset = presetStore.presets.first(where: { $0.id == newID }) {
-                        display.applyScene(preset)
+            VStack(alignment: .leading, spacing: 8) {
+                if display.supportsHDR {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles.tv")
+                            .font(.system(size: 13.5, weight: .regular))
+                            .foregroundStyle(.secondary)
+                            .frame(width: leadingIconWidth, height: 20, alignment: .center)
+                        Text(L10n.ui("高动态范围 (HDR)", en: "High Dynamic Range (HDR)"))
+                            .font(.system(size: 13))
+                        Spacer()
+                        if display.isTogglingHDR {
+                            ProgressView().controlSize(.small)
+                        }
+                        Toggle("", isOn: Binding(
+                            get: { display.isHDREnabled },
+                            set: { display.setHDREnabled($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.regular)
+                        .disabled(display.isTogglingHDR)
                     }
                 }
-            )) {
-                Text(L10n.ui("自定义", en: "Custom")).tag(UUID?.none)
-                ForEach(presetStore.presets) { preset in
-                    Text(preset.localizedName).tag(UUID?.some(preset.id))
+
+                if hasPicturePickers {
+                    if display.isHDREnabled {
+                        HStack(spacing: 8) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 12.5, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .frame(width: leadingIconWidth, height: 20, alignment: .center)
+                            Text(L10n.ui("画面与色彩", en: "Picture & Color"))
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            Text(L10n.ui("已被 HDR 模式锁定", en: "Locked by HDR"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        if !display.displayModeOptions.isEmpty {
+                            nativeMenuPickerRow(
+                                title: L10n.ui("情景模式", en: "Picture Mode"),
+                                symbolName: "slider.horizontal.below.rectangle",
+                                selection: Binding(
+                                    get: { display.displayMode },
+                                    set: { display.setDisplayMode($0) }
+                                ),
+                                options: display.displayModeOptions,
+                                isDisabled: display.isHardwarePictureLocked
+                            )
+                        }
+
+                        if !display.colorPresetOptions.isEmpty {
+                            nativeMenuPickerRow(
+                                title: L10n.ui("色温预设", en: "Color Preset"),
+                                symbolName: "thermometer.medium",
+                                selection: Binding(
+                                    get: { display.colorPreset },
+                                    set: { display.setColorPreset($0) }
+                                ),
+                                options: display.colorPresetOptions,
+                                isDisabled: display.isHardwarePictureLocked
+                            )
+                        }
+                    }
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .controlSize(.regular)
-            .frame(width: menuPickerWidth, alignment: .trailing)
         }
     }
 
@@ -275,6 +282,9 @@ struct MenuBarPanelView: View {
                 .foregroundStyle(.primary)
             Spacer(minLength: 8)
             Picker("", selection: selection) {
+                if !options.contains(where: { $0.value == selection.wrappedValue }) {
+                    Text(String(format: "0x%02X", selection.wrappedValue)).tag(selection.wrappedValue).disabled(true)
+                }
                 ForEach(options) { opt in
                     Text(opt.localizedTitle).tag(opt.value)
                 }
@@ -335,7 +345,7 @@ struct MenuBarPanelView: View {
 
     private var standaloneFooterMenuRows: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let display = displayManager.selectedDisplay, !display.isSoftwareDimmingOnly {
+            if let display = displayManager.selectedDisplay, display.isReady, !display.isResetting {
                 standaloneMenuActionRow(
                     title: L10n.ui("待机熄屏", en: "Put Display to Sleep"),
                     symbolName: "moon.zzz"

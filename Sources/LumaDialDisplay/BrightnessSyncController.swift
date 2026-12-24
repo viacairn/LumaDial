@@ -42,7 +42,7 @@ public final class BrightnessSyncController {
     private func startIfNeeded() {
         guard timer == nil else { return }
         displayManager?.builtInDisplay.refresh()
-        lastObservedBuiltInBrightness = displayManager?.builtInDisplay.brightness
+        lastObservedBuiltInBrightness = displayManager?.builtInDisplay.measuredBrightness
         isSyncing = true
 
         let t = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -83,8 +83,11 @@ public final class BrightnessSyncController {
             return
         }
 
-        displayManager.builtInDisplay.refresh()
-        let currentBuiltIn = displayManager.builtInDisplay.brightness
+        displayManager.builtInDisplay.refreshBrightnessOnly()
+        guard let currentBuiltIn = displayManager.builtInDisplay.measuredBrightness else {
+            lastObservedBuiltInBrightness = nil
+            return
+        }
 
         guard let previous = lastObservedBuiltInBrightness else {
             lastObservedBuiltInBrightness = currentBuiltIn
@@ -96,6 +99,11 @@ public final class BrightnessSyncController {
         lastObservedBuiltInBrightness = currentBuiltIn
 
         for external in displayManager.displays {
+            external.syncLiveSystemBrightnessIfNeeded()
+            if !external.isBrightnessReadyForRelativeAdjustment {
+                external.queueRelativeBrightnessPercentDelta(delta)
+                continue
+            }
             let target = Self.adjustedExternalBrightness(
                 currentExternal: external.effectiveBrightness,
                 builtInDelta: delta,

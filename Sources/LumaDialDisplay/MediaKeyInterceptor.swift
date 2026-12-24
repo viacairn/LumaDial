@@ -122,6 +122,12 @@ public final class MediaKeyInterceptor {
         }
     }
 
+    public func endWatchingTrust() {
+        if preferences?.enableBrightnessKeys != true && preferences?.enableVolumeKeysForExternalAudio != true {
+            stopTrustPolling()
+        }
+    }
+
     /// Prompts macOS Accessibility permission dialog or opens System Settings -> Privacy & Security -> Accessibility.
     public func requestAccessibilityPermission() {
         let promptKey = "AXTrustedCheckOptionPrompt"
@@ -220,9 +226,8 @@ public final class MediaKeyInterceptor {
         let t = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let wasTrusted = self.isAccessibilityTrusted
                 self.refreshTrustStatus()
-                if self.isAccessibilityTrusted && !wasTrusted {
+                if self.isAccessibilityTrusted {
                     self.syncTapState()
                 }
             }
@@ -274,18 +279,15 @@ public final class MediaKeyInterceptor {
            preferences?.enableBrightnessKeys == true,
            let target = resolveTargetExternalDisplayForBrightness() {
             if isKeyDown {
-                let step = ExternalDisplayController.scaledStep(
-                    maxValue: target.effectiveMaxBrightness,
+                let applied = target.stepBrightness(
+                    up: keyCode == Self.nxKeyTypeBrightnessUp,
                     fine: fineStep
                 )
-                let delta = (keyCode == Self.nxKeyTypeBrightnessUp) ? step : -step
-                let nextVal = min(max(0, target.effectiveBrightness + delta), target.effectiveMaxBrightness)
-                target.setBrightness(nextVal)
-                if preferences?.showLiquidGlassHUD == true {
+                if applied && preferences?.showLiquidGlassHUD == true {
                     onHUDEvent?(MediaKeyHUDEvent(
                         displayID: target.id,
                         displayName: target.displayName,
-                        kind: .brightness(percent: target.brightnessPercent, isSoftware: target.isHardwarePictureLocked)
+                        kind: .brightness(percent: target.brightnessPercent, isSoftware: target.usesSoftwareDimmingOverlay)
                     ))
                 }
             }
@@ -297,6 +299,12 @@ public final class MediaKeyInterceptor {
            preferences?.enableVolumeKeysForExternalAudio == true,
            let displays = displayManager?.displays,
            let target = AudioRoutingMonitor.matchedExternalDisplayForVolumeKey(displays: displays) {
+            let canHandleKey = (keyCode == Self.nxKeyTypeMute)
+                ? target.supportsHardwareAudioMute
+                : target.supportsHardwareAudioVolume
+            guard canHandleKey else {
+                return Unmanaged.passUnretained(cgEvent)
+            }
             if isKeyDown {
                 if keyCode == Self.nxKeyTypeMute {
                     target.toggleMute()

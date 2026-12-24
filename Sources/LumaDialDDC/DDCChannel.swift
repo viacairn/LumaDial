@@ -167,7 +167,7 @@ public struct DDCChannel: Sendable {
                 continue
             }
 
-            guard reply[0] == 0x6E, reply[2] == 0x02, reply[4] == code else {
+            guard reply[0] == 0x6E, reply[1] & 0x7F == 8, reply[2] == 0x02, reply[4] == code else {
                 lastError = .invalidReply
                 continue
             }
@@ -232,7 +232,6 @@ public struct DDCChannel: Sendable {
             packet[4] = Self.computeChecksum(initial: 0x6E ^ 0x51, bytes: packet[0..<4])
 
             var chunk: Data?
-            var reachedEOF = false
 
             for attempt in 0..<timing.maxRetries {
                 if attempt > 0 {
@@ -252,37 +251,13 @@ public struct DDCChannel: Sendable {
                     )
                 }
 
-                guard readStatus == KERN_SUCCESS, reply[0] == 0x6E, reply[2] == 0xE3 else {
-                    continue
-                }
-
-                let payloadLen = Int(reply[1] & 0x7F)
-                let replyOffset = (UInt16(reply[3]) << 8) | UInt16(reply[4])
-
-                guard replyOffset == offset, payloadLen >= 3 else {
-                    continue
-                }
-
-                let dataLen = payloadLen - 3
-                if dataLen == 0 {
-                    reachedEOF = true
-                    break
-                }
-
-                // Leave room for the trailing DDC/CI XOR checksum byte at index `5 + dataLen`.
-                guard 5 + dataLen < reply.count else { continue }
-                let expectedChecksum = Self.computeChecksum(initial: 0x50, bytes: reply[0..<(5 + dataLen)])
-                guard reply[5 + dataLen] == expectedChecksum else { continue }
-
-                chunk = Data(reply[5..<(5 + dataLen)])
+                guard readStatus == KERN_SUCCESS,
+                      let data = Self.capabilitiesChunk(reply, offset: offset) else { continue }
+                chunk = data
                 break
             }
 
-            if reachedEOF { break }
-            guard let validChunk = chunk, !validChunk.isEmpty else {
-                break
-            }
-
+            guard let validChunk = chunk, !validChunk.isEmpty else { break }
             assembled.append(validChunk)
             offset &+= UInt16(validChunk.count)
         }
@@ -290,7 +265,7 @@ public struct DDCChannel: Sendable {
         // Fall back to ISO-Latin-1 if a monitor firmware embeds stray >0x7F bytes in model strings.
         guard !assembled.isEmpty,
               let raw = String(data: assembled, encoding: .ascii) ?? String(data: assembled, encoding: .isoLatin1),
-              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+              Self.isCompleteCapabilitiesString(raw) else {
             throw DDCError.capabilitiesUnavailable
         }
 
@@ -298,6 +273,29 @@ public struct DDCChannel: Sendable {
     }
 
     // MARK: - Helpers
+
+    // A missing final empty packet is common. Accept a complete string, never a truncated feature list.
+    static func isCompleteCapabilitiesString(_ raw: String) -> Bool {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+        guard text.contains("("), text.last == ")" else { return false }
+        var depth = 0
+        for byte in text.utf8 {
+            if byte == 0x28 { depth += 1 }
+            if byte == 0x29 { depth -= 1 }
+            if depth < 0 { return false }
+        }
+        return depth == 0
+    }
+
+    static func capabilitiesChunk(_ reply: [UInt8], offset: UInt16) -> Data? {
+        guard reply.count >= 6, reply[0] == 0x6E, reply[2] == 0xE3,
+              (UInt16(reply[3]) << 8 | UInt16(reply[4])) == offset else { return nil }
+        let payloadLength = Int(reply[1] & 0x7F)
+        let checksumIndex = 2 + payloadLength
+        guard payloadLength >= 3, checksumIndex < reply.count,
+              reply[checksumIndex] == computeChecksum(initial: 0x50, bytes: reply[..<checksumIndex]) else { return nil }
+        return Data(reply[5..<checksumIndex])
+    }
 
     private func performWrite(_ packet: inout [UInt8], dataAddress: UInt32) -> IOReturn {
         var result: IOReturn = KERN_FAILURE

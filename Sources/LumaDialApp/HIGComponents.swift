@@ -111,6 +111,7 @@ struct NativeBorderedPopUp<SelectionValue: Hashable>: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.controlSize = .regular
         button.isBordered = true
+        button.alignment = .center
         button.target = context.coordinator
         button.action = #selector(Coordinator.selectionChanged(_:))
         button.setContentHuggingPriority(.required, for: .horizontal)
@@ -141,11 +142,8 @@ struct NativeBorderedPopUp<SelectionValue: Hashable>: NSViewRepresentable {
             }
             coordinator.renderedOptions = options
         }
-        if let idx = options.firstIndex(where: { $0.value == selection }) {
-            if button.indexOfSelectedItem != idx {
-                button.selectItem(at: idx)
-            }
-        }
+        let idx = options.firstIndex(where: { $0.value == selection }) ?? -1
+        if button.indexOfSelectedItem != idx { button.selectItem(at: idx) }
     }
 
     @MainActor
@@ -163,6 +161,10 @@ struct NativeBorderedPopUp<SelectionValue: Hashable>: NSViewRepresentable {
             let picked = parent.options[idx].value
             if parent.selection != picked {
                 parent.selection = picked
+                // A confirmation dialog or failed system change can reject the new selection.
+                if parent.selection != picked {
+                    sender.selectItem(at: parent.options.firstIndex { $0.value == parent.selection } ?? -1)
+                }
             }
         }
     }
