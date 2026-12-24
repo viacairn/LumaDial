@@ -573,15 +573,48 @@ extension SettingsWindowView {
 
     // MARK: - 6. About
 
+    private static let bundledAppIcon: NSImage? = {
+        guard Bundle.main.url(forResource: "AppIcon", withExtension: "icns") != nil else {
+            return nil
+        }
+        return NSApplication.shared.applicationIconImage
+    }()
+
+    private static let appVersionLabel: String = {
+        if let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !ver.isEmpty {
+            return "v\(ver) · Apple Silicon"
+        }
+        return "dev · Apple Silicon"
+    }()
+
     @ViewBuilder
     var aboutSettingsSections: some View {
         Section(L10n.ui("应用信息", en: "Application")) {
-            iconInfoRow(
-                symbol: "dial.medium",
-                color: .blue,
-                title: "LumaDial",
-                trailing: "v0.7.1 · Apple Silicon"
-            )
+            HStack(alignment: .center, spacing: 12) {
+                if let appIcon = Self.bundledAppIcon {
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 34, height: 34)
+                        .frame(width: 28, height: 28)
+                } else {
+                    SettingsRowIconBadge(symbolName: "dial.medium", color: .blue)
+                }
+
+                HStack(alignment: .center, spacing: 12) {
+                    Text("LumaDial")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 12)
+                    Text(Self.appVersionLabel)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .frame(minHeight: 28)
+            }
+            .padding(.vertical, 3)
 
             iconActionRow(
                 symbol: "power.circle.fill",

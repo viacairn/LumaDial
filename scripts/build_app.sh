@@ -22,6 +22,12 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR/zh-Hans.lproj" "$RESOURCES_DIR/en.lproj"
 cp "$BIN_PATH" "$MACOS_DIR/$APP_NAME"
 cp "$CLI_PATH" "$DIST_DIR/lumadial-cli"
+ICON_SRC="$ROOT_DIR/Resources/AppIcon.icns"
+if [[ ! -f "$ICON_SRC" ]]; then
+    echo "ERROR: Missing app icon at $ICON_SRC" >&2
+    exit 1
+fi
+cp "$ICON_SRC" "$RESOURCES_DIR/AppIcon.icns"
 
 cat > "$RESOURCES_DIR/zh-Hans.lproj/InfoPlist.strings" << 'EOF'
 "CFBundleDisplayName" = "LumaDial";
@@ -47,6 +53,8 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     </array>
     <key>CFBundleExecutable</key>
     <string>LumaDial</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.lumadial.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -58,9 +66,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.7.1</string>
+    <string>0.7.2</string>
     <key>CFBundleVersion</key>
-    <string>20</string>
+    <string>21</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>LSUIElement</key>
@@ -75,6 +83,7 @@ EOF
 
 echo "==> Ad-hoc code signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"
+touch "$APP_BUNDLE"
 
 echo "==> Done!"
 echo "App bundle: $APP_BUNDLE"
